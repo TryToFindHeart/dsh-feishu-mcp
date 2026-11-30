@@ -1,6 +1,6 @@
 # dsh-feishu-mcp
 
-[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-46%2F46-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
+[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-61%2F61-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
 
 **在飞书里直接指挥 DeepSeek Harness，并把每一轮的结论强提醒给你。** 私聊发一条消息就能驱动 DSH 干活，文本、图片、文件、文件夹都能交给它；任务结束的结果卡片回到同一个对话。配置简单，两条通道按需选择。
 
@@ -8,19 +8,21 @@
 
 **① 私聊指挥，结果回原对话。** 在飞书私聊里给机器人发消息，就进入一个 DSH 会话；忙的时候默认插话引导当前轮，显式 `/queue` 才排队。会话用按钮切换，`/id` 一条命令看全程状态。
 
-![会话列表：点按钮即可切换](docs/screenshots/sessions.png)
+<img src="docs/screenshots/sessions.png" alt="会话列表：点按钮即可切换" style="zoom:50%;" />
 
 **② 每轮结果强提醒。** 任务结束推卡片，含结论、用时和失败原因；取消和子代理轮次静默。可选群 Webhook（`@all` 内嵌卡片正文，不额外发文本）或飞书应用机器人（回原私聊、支持审批/提问卡片与 Typing 反应）。
 
 **③ 模型看得见、随时切。** 每张结果/状态卡底部都有当前模型小字，提醒确认付费模型；私聊发 `/model` 打开按钮卡，点一下只为这个会话切换模型，下一轮生效。
 
-![切换会话模型](docs/screenshots/model-switch.png)
+<img src="docs/screenshots/model-switch.png" alt="切换会话模型" style="zoom:50%;" />
 
 **④ 富媒体都能处理。** 图片下载真实字节交给模型识别；文件、文件夹先弹选择卡（「什么也不做」/「输入文本」），补一句说明后再下载、按会话上传回执。多个文件都点忽略后，在文字里引用它们仍会全部带上；回复旧消息或插件重启后，按消息 ID 回查飞书也能取回原文件。
 
 **⑤ 权限与会话按对话隔离。** 只读 / 工作区读写 / Auto Review / 完全权限四种模式，每个飞书对话独立；审批卡、提问卡在飞书里点按钮即可继续。`/help` 列出全部指令与中文别名。
 
-![使用说明与指令清单](docs/screenshots/help.png)
+<img src="docs/screenshots/help.png" alt="使用说明与指令清单" style="zoom:50%;" />
+
+**⑥ `/current` 找回上一条消息。** 隔久了忘了 DSH 上次说了什么？私聊发 `/current`（`/last`、`/当前`）即可取回当前会话最后一条回复——只展示发给你的正文，不混入思考过程；`##` 标题、列表、加粗等格式完整保留，超长自动分页。支持冷启动（DSH 重启后仍可读历史），新会话会明确提示还没有回复；开启会话跟随时发卡片让你选看哪个会话。
 
 ## 两条通道
 
@@ -58,7 +60,8 @@
 | 指令 | 作用 |
 | --- | --- |
 | `/help`（`/帮助`） | 指令说明与中文别名 |
-| `/id`（`/current`、`/编号`） | 会话状态：轮次/步数、Token 与缓存命中、上下文、模型、权限 |
+| `/current`（`/last`、`/当前`） | 上一条消息：当前会话最后一条 DSH 回复（过滤思考过程、保留格式、超长分页、支持冷启动）；开启会话跟随时发卡片选会话 |
+| `/id`（`/编号`、`/标识`、`/绑定`） | 会话状态：轮次/步数、Token 与缓存命中、上下文、模型、权限 |
 | 切换会话 / `/sessions`（`/会话`、`/历史`） | 列出会话按钮，点一下切换 |
 | `/new`（`/新会话`） | 开一个新会话 |
 | `/queue`（`/排队`） | 把本条排队处理，而不是插话 |
@@ -71,7 +74,7 @@
 
 ## 验证状态
 
-- `npm test`：46/46 通过（10 个测试文件）；全部 JS/MJS 脚本 `node --check` 通过。
+- `npm test`：61/61 通过（10 个测试文件）；全部 JS/MJS 脚本 `node --check` 通过。
 - 出站 Webhook：已用真实地址发送卡片（内嵌 `@all`），返回 `StatusCode:0 / code:0`。
 - 应用机器人：扫码连接与测试消息已通过界面验证；长连接入站代码与单测就绪，接上 App 凭据与事件订阅即可联调。
 - 文件与文件夹、模型可见与切换、通知会话跟随：均有单测覆盖完整链路与失败分支。

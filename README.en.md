@@ -1,6 +1,6 @@
 # dsh-feishu-mcp
 
-[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-46%2F46-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
+[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-61%2F61-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
 
 **Drive DeepSeek Harness from Feishu, and get a strong reminder when each turn finishes.** Send a private message to drive a DSH session; text, images, files and folders all work, and the result card comes back to the same chat. Two channels, pick what you need.
 
@@ -8,19 +8,21 @@
 
 **1. Private-chat control, results return to the same chat.** A private message enters a DSH session. Busy turns default to inline steering; `/queue` explicitly queues. Switch sessions with buttons; `/id` shows the full status at a glance.
 
-![Session list: tap a button to switch](docs/screenshots/sessions.png)
+<img src="docs/screenshots/sessions.png" alt="Session list: tap a button to switch" style="zoom:50%;" />
 
 **2. Turn-end reminders.** A card with the conclusion, duration and failure reason; cancelled and sub-agent turns stay silent. Choose a group webhook (`@all` embedded in the card, no extra text) or the Feishu app bot (reply to the original chat, approval/question cards and typing reactions).
 
 **3. Model visibility and switching.** Every result/status card carries the current model in a small footer to warn about paid routes. Send `/model` in Feishu for a button card that switches only this session's model, effective next turn.
 
-![Switch the session model](docs/screenshots/model-switch.png)
+<img src="docs/screenshots/model-switch.png" alt="Switch the session model" style="zoom:50%;" />
 
 **4. Rich media.** Images are downloaded as real bytes; `file` and `folder` messages first show a choice card ("do nothing" / "type instructions"), then download and upload by receipt. Ignore several files and still reference them in text to include all of them. Replying to an old message or restarting the plugin still retrieves the original file by message ID.
 
 **5. Per-chat permissions and sessions.** Four modes (readonly / workspace / Auto Review / full), isolated per Feishu chat; approve or answer from cards. `/help` lists all commands and Chinese aliases.
 
-![Usage and command list](docs/screenshots/help.png)
+<img src="docs/screenshots/help.png" alt="Usage and command list" style="zoom:50%;" />
+
+**6. `/current` recalls the last message.** Forgot what DSH last said hours ago? Send `/current` (`/last`, `/当前`) in the chat to get back the latest reply from the current session — only what was actually sent to you, never the internal reasoning; `##` headings, lists and bold are preserved and over-long bodies paginate. Cold-start reads work even after a DSH restart, and a brand-new session is told it has no reply yet. With session following on, a card lets you pick which session to read.
 
 ## Two channels
 
@@ -58,7 +60,8 @@ Just send a message to enter DSH; commands start with `/`:
 | Command | Purpose |
 | --- | --- |
 | `/help` | Command list and Chinese aliases |
-| `/id` (`/current`, `/编号`) | Session status: turns/steps, tokens and cache hit, context, model, permission |
+| `/current` (`/last`, `/当前`) | Last message: the latest DSH reply in the current session (reasoning filtered out, formatting kept, auto-paginated, cold-start reads); with session following on, a card lets you pick which session |
+| `/id` (`/编号`, `/标识`, `/绑定`) | Session status: turns/steps, tokens and cache hit, context, model, permission |
 | Switch session / `/sessions` (`/会话`, `/历史`) | List session buttons, tap to switch |
 | `/new` | Start a new session |
 | `/queue` | Queue this message instead of steering |
@@ -71,7 +74,7 @@ Just send a message to enter DSH; commands start with `/`:
 
 ## Status
 
-- `npm test`: 46/46 passing (10 test files); all JS/MJS files pass `node --check`.
+- `npm test`: 61/61 passing (10 test files); all JS/MJS files pass `node --check`.
 - Outbound webhook verified against a real Feishu bot (`StatusCode:0`, `code:0`).
 - App bot connection and test message verified in the UI; inbound long connection is implemented and unit-tested, ready for live verification with App credentials and event subscription.
 - File/folder recognition, model visibility/switching and follow-notice session switching are covered by unit tests over the full chain and failure branches.

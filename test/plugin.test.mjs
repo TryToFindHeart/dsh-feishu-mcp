@@ -9,9 +9,10 @@ import { buildContentCards, NO_MODEL_FOOTER, withModelFooter } from '../lib/card
 import { buildContentCards as buildAppCards } from '../lib/markdown.js'
 import { modelFooter } from '../lib/models.js'
 import { createNotifier, turnNotice } from '../lib/notifier.js'
-import { createNotifier as createFullNotifier } from '../lib/notify-full.js'
+import { createNotifier as createFullNotifier, turnNotice as turnNoticeFull } from '../lib/notify-full.js'
 import { createModels, modelLabel } from '../lib/models.js'
 import { sendWebhook } from '../lib/webhook.js'
+import { assistantText, lastAssistantReply, lastReplyCandidates, lastReplyInfo } from '../lib/last-message.js'
 
 const baseState = {
   webhookUrl: 'https://open.feishu.cn/open-apis/bot/v2/hook/test',
@@ -87,6 +88,38 @@ test('turnNotice 不再截断正文，maxChars 只作为分页预算', () => {
   assert.equal(notice.template, 'green')
   assert.doesNotMatch(notice.markdown, /已截断/)
   assert.match(notice.markdown, /x{100}/)
+})
+
+test('用时沉到页脚小字，正文不再出现「用时」，与模型同一行', () => {
+  const notice = turnNoticeFull({
+    session: { id: 'session-abc123', header: { cwd: '/workspace/demo' } },
+    reason: { kind: 'completed' },
+    text: '结论正文',
+    durationMs: 231000,
+  })
+  // 正文只讲结论，不含用时。
+  assert.equal(notice.markdown, '结论正文')
+  assert.doesNotMatch(notice.markdown, /用时/)
+  // 用时进 note，且排在模型之前。
+  assert.equal(notice.note, '用时：3 分 51 秒')
+  const footer = [notice.note, '模型：magpie/auto/deepseek-v4.1-flash'].filter(Boolean).join(' · ')
+  assert.equal(footer, '用时：3 分 51 秒 · 模型：magpie/auto/deepseek-v4.1-flash')
+})
+
+test('分页多张卡片时，底部页脚只挂在第一张，后续页不重复', () => {
+  const cards = buildAppCards({
+    title: 'T',
+    template: 'green',
+    markdown: '长内容。'.repeat(700),
+    subtitle: '#X',
+    note: '用时：1 分钟 · 模型：x',
+    bodyLimit: 1200,
+  })
+  assert.ok(cards.length >= 2, '长正文应分成多张卡片')
+  cards.forEach((card, index) => {
+    const hasFooter = card.body.elements.some((element) => String(element.content || '').includes('模型：'))
+    assert.equal(hasFooter, index === 0, `第 ${index + 1} 张卡片页脚存在性不对`)
+  })
 })
 
 test('sendWebhook 把非 0 code 当作失败', async () => {
@@ -284,8 +317,11 @@ test('关闭 Webhook 后普通轮次由应用机器人发回绑定会话并携�
     assert.equal(body.receive_id, 'oc_bound')
     const content = typeof body.content === 'string' ? JSON.parse(body.content) : body.content
     const text = JSON.stringify(content)
-    assert.match(text, /会话/)
+    // 会话/项目/短码由卡片 header 的 subtitle 承载。
+    assert.match(String(content.header.subtitle.content), /demo/)
     assert.match(text, /任务完成/)
+    // 正文不再重复“会话：”这一行（header 已有）。
+    assert.doesNotMatch(text, /会话：/)
   } finally {
     fake.restore()
   }
@@ -534,4 +570,102 @@ test('通知底部在没有 agent 模型时仍显示 header 里的实际路由',
   } finally {
     fake.restore()
   }
+})
+
+test('/current 最后一条消息：从会话日志派生并取最后一条助手回复', async () => {
+  assert.equal(assistantText('  纯文本  '), '纯文本')
+  assert.equal(assistantText([{ type: 'text', text: '第一段' }, { type: 'text', text: '第二段' }]), '第一段\n第二段')
+  assert.match(assistantText('0123456789', 5), /^01234\n……（已截断）$/)
+  assert.equal(assistantText('0123456789', Infinity), '0123456789')
+  assert.equal(assistantText([{ type: 'reasoning', text: '思考过程' }, { type: 'text', text: '可见正文' }]), '可见正文')
+  assert.equal(assistantText([{ type: 'thinking', thinking: '思考' }, { type: 'text', text: '正文' }]), '正文')
+
+  const live = {
+    deriveMessages: () => [
+      { role: 'user', content: '你好' },
+      { role: 'assistant', content: [{ type: 'text', text: '第一条回复' }] },
+      { role: 'tool', content: '工具结果' },
+      { role: 'assistant', content: [{ type: 'text', text: '最后一条回复' }] },
+    ],
+  }
+  const ctx = { get: (name) => (name === 'sessions' ? { get: () => live } : undefined) }
+  assert.equal(await lastAssistantReply(ctx, 'session-1'), '最后一条回复')
+  assert.equal(await lastAssistantReply(ctx, ''), null)
+  assert.equal(await lastAssistantReply({ get: () => undefined }, 'session-1'), null)
+})
+
+test('/current 候选会话：会话跟随开关决定是否给选择卡片', () => {
+  const state = { chatSessions: { chat1: 'bound-1' }, followNoticeSwitch: false, lastNoticeSessionId: 'noted-1' }
+  const off = lastReplyCandidates(state, 'chat1')
+  assert.equal(off.following, false)
+  assert.equal(off.candidates.length, 1)
+  assert.equal(off.candidates[0].sessionId, 'bound-1')
+
+  const on = lastReplyCandidates({ ...state, followNoticeSwitch: true }, 'chat1')
+  assert.equal(on.following, true)
+  assert.equal(on.candidates.length, 2)
+  assert.equal(on.candidates[1].sessionId, 'noted-1')
+
+  const same = lastReplyCandidates({ ...state, followNoticeSwitch: true, lastNoticeSessionId: 'bound-1' }, 'chat1')
+  assert.equal(same.candidates.length, 1)
+})
+
+test('/current 冷启动：live 会话不在内存时从历史冷读最后一条助手回复', async () => {
+  let request
+  const controller = {
+    events: async (pageRequest, signal) => {
+      request = pageRequest
+      assert.ok(signal instanceof AbortSignal)
+      return {
+        cursor: 9,
+        hasMore: false,
+        records: [
+          { type: 'event', event: { type: 'user/message', seq: 1, data: { message: { content: '你好' } } } },
+          { type: 'event', event: { type: 'assistant/message', seq: 4, data: { message: { content: [{ type: 'text', text: '冷启动回复' }] } } } },
+        ],
+      }
+    },
+  }
+  const ctx = { get: (name) => (name === 'sessionController' ? controller : undefined) }
+  const info = await lastReplyInfo(ctx, 'session-cold')
+  assert.equal(info.text, '冷启动回复')
+  assert.equal(info.isNew, false)
+  assert.equal(info.available, true)
+  assert.deepEqual(request.address, { kind: 'session', sessionId: 'session-cold' })
+  assert.equal(await lastAssistantReply(ctx, 'session-cold'), '冷启动回复')
+})
+
+test('/current 新会话：会话存在但还没有助手回复时明确标记', async () => {
+  const live = { deriveMessages: () => [{ role: 'user', content: '你好' }] }
+  const liveCtx = { get: (name) => (name === 'sessions' ? { get: () => live } : undefined) }
+  const liveInfo = await lastReplyInfo(liveCtx, 'session-new')
+  assert.equal(liveInfo.text, null)
+  assert.equal(liveInfo.isNew, true)
+  assert.equal(liveInfo.available, true)
+
+  const controller = { events: async () => ({ cursor: 1, hasMore: false, records: [] }) }
+  const coldCtx = { get: (name) => (name === 'sessionController' ? controller : undefined) }
+  const coldInfo = await lastReplyInfo(coldCtx, 'session-new-cold')
+  assert.equal(coldInfo.isNew, true)
+  assert.equal(coldInfo.available, true)
+})
+
+test('/current 冷读失败：会话不存在或读取异常时不猜测内容', async () => {
+  const controller = { events: async () => { throw new Error('session/not-found') } }
+  const ctx = { get: (name) => (name === 'sessionController' ? controller : undefined) }
+  const info = await lastReplyInfo(ctx, 'session-missing')
+  assert.equal(info.text, null)
+  assert.equal(info.isNew, false)
+  assert.equal(info.available, false)
+})
+
+test('/current 过滤思考过程：只取用户可见正文，跳过只有思考块的助手消息', async () => {
+  const live = {
+    deriveMessages: () => [
+      { role: 'assistant', content: [{ type: 'text', text: '真正发给用户的回复' }] },
+      { role: 'assistant', content: [{ type: 'reasoning', text: '这是内部思考过程，不该展示' }] },
+    ],
+  }
+  const ctx = { get: (name) => (name === 'sessions' ? { get: () => live } : undefined) }
+  assert.equal(await lastAssistantReply(ctx, 'session-reasoning'), '真正发给用户的回复')
 })
