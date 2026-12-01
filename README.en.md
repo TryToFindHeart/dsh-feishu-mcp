@@ -1,6 +1,6 @@
 # dsh-feishu-mcp
 
-[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-61%2F61-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
+[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-75%2F75-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
 
 **Drive DeepSeek Harness from Feishu, and get a strong reminder when each turn finishes.** Send a private message to drive a DSH session; text, images, files and folders all work, and the result card comes back to the same chat. Two channels, pick what you need.
 
@@ -23,6 +23,8 @@
 <img src="docs/screenshots/help.png" alt="Usage and command list" style="zoom:50%;" />
 
 **6. `/current` recalls the last message.** Forgot what DSH last said hours ago? Send `/current` (`/last`, `/当前`) in the chat to get back the latest reply from the current session — only what was actually sent to you, never the internal reasoning; `##` headings, lists and bold are preserved and over-long bodies paginate. Cold-start reads work even after a DSH restart, and a brand-new session is told it has no reply yet. With session following on, a card lets you pick which session to read.
+
+**7. See which files changed each turn.** The turn-end card lists the files a turn actually modified or delivered, right in the same card: modified files show `+N -M` line counts (from the Host summary, the same source as DSH's Web UI) alongside delivered files. Line counts need the working directory to be a git repo; outside git only paths are listed. Scratch files in the system temp directory are filtered out using DSH's own rule, and turns that touched no files get no section at all.
 
 ## Two channels
 
@@ -62,6 +64,7 @@ Just send a message to enter DSH; commands start with `/`:
 | `/help` | Command list and Chinese aliases |
 | `/current` (`/last`, `/当前`) | Last message: the latest DSH reply in the current session (reasoning filtered out, formatting kept, auto-paginated, cold-start reads); with session following on, a card lets you pick which session |
 | `/id` (`/编号`, `/标识`, `/绑定`) | Session status: turns/steps, tokens and cache hit, context, model, permission |
+| `/fork` (`/分叉`, `/分支`) | List the last 5 messages of the current session; tap one to fork a new session from there and follow it |
 | Switch session / `/sessions` (`/会话`, `/历史`) | List session buttons, tap to switch |
 | `/new` | Start a new session |
 | `/queue` | Queue this message instead of steering |
@@ -74,10 +77,11 @@ Just send a message to enter DSH; commands start with `/`:
 
 ## Status
 
-- `npm test`: 61/61 passing (10 test files); all JS/MJS files pass `node --check`.
+- `npm test`: 75/75 passing (10 test files); all JS/MJS files pass `node --check`.
 - Outbound webhook verified against a real Feishu bot (`StatusCode:0`, `code:0`).
 - App bot connection and test message verified in the UI; inbound long connection is implemented and unit-tested, ready for live verification with App credentials and event subscription.
 - File/folder recognition, model visibility/switching and follow-notice session switching are covered by unit tests over the full chain and failure branches.
+- The turn-files section: produced/presented folding and dedup, Host-summary `+N -M` line counts, temp-draft filtering and no-file no-section are all unit-tested.
 
 ## Install
 

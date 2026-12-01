@@ -13,6 +13,7 @@ import { createNotifier as createFullNotifier, turnNotice as turnNoticeFull } fr
 import { createModels, modelLabel } from '../lib/models.js'
 import { sendWebhook } from '../lib/webhook.js'
 import { assistantText, lastAssistantReply, lastReplyCandidates, lastReplyInfo } from '../lib/last-message.js'
+import { mutationPath, mutationResultPath, createTurnFiles, filesMarkdown, withTurnFiles, resolveChanges, isTemporaryPath } from '../lib/turn-files.js'
 
 const baseState = {
   webhookUrl: 'https://open.feishu.cn/open-apis/bot/v2/hook/test',
@@ -668,4 +669,220 @@ test('/current 过滤思考过程：只取用户可见正文，跳过只有思�
   }
   const ctx = { get: (name) => (name === 'sessions' ? { get: () => live } : undefined) }
   assert.equal(await lastAssistantReply(ctx, 'session-reasoning'), '真正发给用户的回复')
+})
+
+test('本轮文件：mutationPath 只从合法变更调用提取路径', () => {
+  // write：需要 content 字符串
+  assert.equal(mutationPath('write', JSON.stringify({ file_path: '/w/a.js', content: 'x' })), '/w/a.js')
+  assert.equal(mutationPath('write', JSON.stringify({ file_path: '/w/a.js' })), '')
+  // edit：old/new 必须都合法且不同
+  assert.equal(mutationPath('edit', JSON.stringify({ file_path: '/w/b.js', old_string: 'a', new_string: 'b' })), '/w/b.js')
+  assert.equal(mutationPath('edit', JSON.stringify({ file_path: '/w/b.js', old_string: 'a', new_string: 'a' })), '')
+  // str_replace_editor：按 command 校验必需字段
+  assert.equal(mutationPath('str_replace_editor', JSON.stringify({ path: '/w/c.js', command: 'create', file_text: 'x' })), '/w/c.js')
+  assert.equal(mutationPath('str_replace_editor', JSON.stringify({ path: '/w/c.js', command: 'view' })), '')
+  // 非变更工具 / 坏 JSON / 空路径一律不提取
+  assert.equal(mutationPath('bash', JSON.stringify({ file_path: '/w/d.js' })), '')
+  assert.equal(mutationPath('write', '{bad json'), '')
+  assert.equal(mutationPath('write', JSON.stringify({ file_path: '   ', content: 'x' })), '')
+})
+
+test('本轮文件：mutationResultPath 优先用 meta 里的绝对路径', () => {
+  assert.equal(mutationResultPath('/rel/a.js', { path: 'C:\\projects\\a.js' }), 'C:\\projects\\a.js')
+  assert.equal(mutationResultPath('/abs/a.js', { path: 'relative.js' }), '/abs/a.js')
+  assert.equal(mutationResultPath('/abs/a.js', { path: 'relative.js' }), '/abs/a.js')
+  assert.equal(mutationResultPath('/abs/a.js', undefined), '/abs/a.js')
+  assert.equal(mutationResultPath('', { path: 'relative.js' }), '')
+})
+
+test('本轮文件：折叠 produced 与 presented，去重且按首次顺序', () => {
+  const collector = createTurnFiles()
+  collector.onEvent({ type: 'turn/start', data: { turn: 1 } })
+  // write 调用 + 成功结果 → produced（meta 绝对路径）
+  collector.onEvent({ type: 'tool/call', data: { callId: 'c1', name: 'write', arguments: JSON.stringify({ file_path: 'rel/a.js', content: 'x' }) } })
+  collector.onEvent({ type: 'tool/result', data: { message: { isError: false, source: { callId: 'c1' } }, meta: { path: 'C:\\w\\a.js' } } })
+  // 同一文件再 edit 成功 → 去重
+  collector.onEvent({ type: 'tool/call', data: { callId: 'c2', name: 'edit', arguments: JSON.stringify({ file_path: 'C:\\w\\a.js', old_string: 'x', new_string: 'y' }) } })
+  collector.onEvent({ type: 'tool/result', data: { message: { isError: false, source: { callId: 'c2' } } } })
+  // 失败结果不计入
+  collector.onEvent({ type: 'tool/call', data: { callId: 'c3', name: 'write', arguments: JSON.stringify({ file_path: '/w/fail.js', content: 'x' }) } })
+  collector.onEvent({ type: 'tool/result', data: { message: { isError: true, source: { callId: 'c3' } } } })
+  // present 声明交付文件
+  collector.onEvent({ type: 'deliverables/presented', data: { turn: 1, callId: 'p1', files: [{ path: '/w/report.docx', description: '报告' }] } })
+  // workspace/changes 只带 turn，不产生明细
+  collector.onEvent({ type: 'workspace/changes', data: { turn: 1 } })
+
+  const summary = collector.summary()
+  // 同一文件第二次 edit 去重，不覆盖首次记录（含 argumentPath，与官方一致）
+  assert.equal(summary.produced.length, 1)
+  assert.equal(summary.produced[0].path, 'C:\\w\\a.js')
+  assert.equal(summary.produced[0].argumentPath, 'rel/a.js')
+  assert.deepEqual(summary.presented, [{ path: '/w/report.docx', description: '报告' }])
+
+  const section = filesMarkdown(summary)
+  assert.match(section, /修改的文件（1）：/)
+  assert.match(section, /C:\\w\\a\.js/)
+  assert.match(section, /交付的文件（1）：/)
+  assert.match(section, /report\.docx.*报告/)
+  assert.match(withTurnFiles('正文', summary), /^正文\n\n/)
+})
+
+test('本轮文件：workspace/changes 事件 seq 被记录，供 Host 摘要查询', () => {
+  const collector = createTurnFiles()
+  collector.onEvent({ type: 'workspace/changes', data: { turn: 1 }, seq: 41 })
+  collector.onEvent({ type: 'workspace/changes', data: { turn: 2 }, seq: 88 })
+  assert.equal(collector.summary().changesSeq, 88)
+  // 非整数 seq 不覆盖
+  collector.onEvent({ type: 'workspace/changes', data: { turn: 3 }, seq: 'bad' })
+  assert.equal(collector.summary().changesSeq, 88)
+})
+
+test('本轮文件：Host 摘要提供增删行，渲染成 +N -M；失败时回退 produced', () => {
+  const changes = {
+    files: [
+      { path: '/w/a.js', display: 'lib/a.js', added: 12, deleted: 3 },
+      { path: '/w/pic.png', display: 'pic.png', added: 0, deleted: 0, binary: true },
+      { path: '/w/big.log', display: 'big.log', added: 0, deleted: 0, oversized: true },
+    ],
+    total: 3,
+    added: 12,
+    deleted: 3,
+  }
+  const workspaceChanges = { summary: (sid, seq) => (sid === 's1' && seq === 7 ? changes : undefined) }
+  assert.deepEqual(resolveChanges(workspaceChanges, 's1', 7), {
+    files: [
+      { path: 'lib/a.js', added: 12, deleted: 3, binary: false, oversized: false },
+      { path: 'pic.png', added: 0, deleted: 0, binary: true, oversized: false },
+      { path: 'big.log', added: 0, deleted: 0, binary: false, oversized: true },
+    ],
+    total: 3,
+    added: 12,
+    deleted: 3,
+  })
+  // seq 不对 / 服务缺失 / 抛错都返回 null
+  assert.equal(resolveChanges(workspaceChanges, 's1', 8), null)
+  assert.equal(resolveChanges(null, 's1', 7), null)
+  assert.equal(resolveChanges({ summary: () => { throw new Error('gone') } }, 's1', 7), null)
+
+  const summary = {
+    produced: [{ path: '/w/old.js' }],
+    presented: [],
+    changes: resolveChanges(workspaceChanges, 's1', 7),
+  }
+  const section = filesMarkdown(summary)
+  assert.match(section, /修改的文件（3）：/)
+  assert.match(section, /lib\/a\.js/)
+  assert.match(section, /\+12 -3/)
+  assert.match(section, /pic\.png.*（二进制）/)
+  assert.match(section, /big\.log.*（过大）/)
+  // 有权威摘要时不再展示 produced 兜底路径
+  assert.doesNotMatch(section, /old\.js/)
+
+  // 摘要失败回退到 produced（无行数）
+  const fallback = filesMarkdown({ produced: [{ path: '/w/old.js' }], presented: [], changes: null })
+  assert.match(fallback, /修改的文件（1）：/)
+  assert.match(fallback, /old\.js/)
+  assert.doesNotMatch(fallback, /\(\+\d+ -\d+\)/)
+})
+
+test('本轮文件：系统临时目录里的草稿文件被排除，与 DSH 口径一致', () => {
+  const temp = tmpdir()
+  const scratch = join(temp, 'dsh_hover_scan.cjs')
+  // 本机 Temp 下的路径应被判为临时文件（isTemporaryPath 内部做 canonicalPath）
+  assert.equal(isTemporaryPath(scratch), true, `${scratch} 应判为临时文件`)
+  // Temp 的父目录下的工作区文件不是临时文件
+  const outside = join(temp, '..', 'workspace', 'real.js')
+  assert.equal(isTemporaryPath(outside), false, `${outside} 不应判为临时文件`)
+  // 相对路径无法判定，保留（不猜测）
+  assert.equal(isTemporaryPath('lib/a.js'), false)
+
+  // produced 兜底：Temp 草稿被过滤，工作区文件保留
+  const summary = {
+    produced: [{ path: scratch }, { path: 'C:\\w\\real.js' }],
+    presented: [],
+    changes: null,
+  }
+  const section = filesMarkdown(summary)
+  assert.match(section, /修改的文件（1）：/)
+  assert.match(section, /C:\\w\\real\.js/)
+  assert.doesNotMatch(section, /dsh_hover_scan\.cjs/)
+})
+
+test('本轮文件：没有任何文件事实时正文原样返回，不追加段落', () => {
+  const collector = createTurnFiles()
+  collector.onEvent({ type: 'tool/call', data: { callId: 'c1', name: 'bash', arguments: '{}' } })
+  collector.onEvent({ type: 'tool/result', data: { message: { isError: false, source: { callId: 'c1' } } } })
+  const summary = collector.summary()
+  assert.equal(filesMarkdown(summary), '')
+  assert.equal(withTurnFiles('正文', summary), '正文')
+})
+
+test('通知器在有文件变更时把段落并入同一张卡片，无变更时不出现', async () => {
+  const fake = installFetch(async () => new Response(JSON.stringify({ code: 0 }), { status: 200 }))
+  const notifier = createFullNotifier({
+    readState: async () => ({ ...baseState, maxChars: 1200, enableWebhook: true, webhookAtAll: false, notify: { turnEnd: true, approval: true, question: true } }),
+    log: () => {},
+  })
+  const session = { id: 'session-files', header: { cwd: '/workspace/demo' } }
+
+  try {
+    // 无文件变更的一轮
+    await notifier.onSessionEvent(session, { type: 'turn/start' })
+    await notifier.onSessionEvent(session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '只回答' }] } } })
+    await notifier.onSessionEvent(session, { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(fake.calls.length, 1)
+    const plain = JSON.parse(fake.calls[0].init.body)
+    const plainText = plain.card.body.elements.map((element) => element.content || '').join('\n')
+    assert.doesNotMatch(plainText, /本轮文件/)
+
+    // 有文件变更的一轮
+    fake.calls.length = 0
+    await notifier.onSessionEvent(session, { type: 'turn/start' })
+    await notifier.onSessionEvent(session, { type: 'tool/call', data: { callId: 'f1', name: 'write', arguments: JSON.stringify({ file_path: 'a.js', content: 'x' }) } })
+    await notifier.onSessionEvent(session, { type: 'tool/result', data: { message: { isError: false, source: { callId: 'f1' } }, meta: { path: '/workspace/demo/a.js' } } })
+    await notifier.onSessionEvent(session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '已写好' }] } } })
+    await notifier.onSessionEvent(session, { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(fake.calls.length, 1)
+    const withFiles = JSON.parse(fake.calls[0].init.body)
+    const fileText = withFiles.card.body.elements.map((element) => element.content || '').join('\n')
+    assert.match(fileText, /本轮文件/)
+    assert.match(fileText, /已写好/)
+    assert.match(fileText, /a\.js/)
+  } finally {
+    fake.restore()
+  }
+})
+
+test('通知器把 Host 增删行摘要并入卡片正文，与 Web 端同源', async () => {
+  const fake = installFetch(async () => new Response(JSON.stringify({ code: 0 }), { status: 200 }))
+  const workspaceChanges = {
+    summary: (sid, seq) => (sid === 'session-lines' && seq === 9
+      ? { files: [{ path: '/w/report.md', display: 'report.md', added: 27, deleted: 4 }], total: 1, added: 27, deleted: 4 }
+      : undefined),
+  }
+  const notifier = createFullNotifier({
+    readState: async () => ({ ...baseState, maxChars: 1200, enableWebhook: true, webhookAtAll: false, notify: { turnEnd: true, approval: true, question: true } }),
+    log: () => {},
+    workspaceChanges,
+  })
+  const session = { id: 'session-lines', header: { cwd: '/workspace/demo' } }
+
+  try {
+    await notifier.onSessionEvent(session, { type: 'turn/start' })
+    await notifier.onSessionEvent(session, { type: 'workspace/changes', data: { turn: 1 }, seq: 9 })
+    await notifier.onSessionEvent(session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '报告已生成' }] } } })
+    await notifier.onSessionEvent(session, { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(fake.calls.length, 1)
+    const sent = JSON.parse(fake.calls[0].init.body)
+    const text = sent.card.body.elements.map((element) => element.content || '').join('\n')
+    assert.match(text, /本轮文件/)
+    assert.match(text, /report\.md/)
+    assert.match(text, /\+27 -4/)
+    assert.match(text, /报告已生成/)
+  } finally {
+    fake.restore()
+  }
 })

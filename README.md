@@ -1,6 +1,6 @@
 # dsh-feishu-mcp
 
-[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-61%2F61-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
+[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-75%2F75-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
 
 **在飞书里直接指挥 DeepSeek Harness，并把每一轮的结论强提醒给你。** 私聊发一条消息就能驱动 DSH 干活，文本、图片、文件、文件夹都能交给它；任务结束的结果卡片回到同一个对话。配置简单，两条通道按需选择。
 
@@ -23,6 +23,8 @@
 <img src="docs/screenshots/help.png" alt="使用说明与指令清单" style="zoom:50%;" />
 
 **⑥ `/current` 找回上一条消息。** 隔久了忘了 DSH 上次说了什么？私聊发 `/current`（`/last`、`/当前`）即可取回当前会话最后一条回复——只展示发给你的正文，不混入思考过程；`##` 标题、列表、加粗等格式完整保留，超长自动分页。支持冷启动（DSH 重启后仍可读历史），新会话会明确提示还没有回复；开启会话跟随时发卡片让你选看哪个会话。
+
+**⑦ 每轮改了哪些文件，一眼看到。** 任务结束的卡片会把本轮真正改动和交付的文件列在同一张卡里：修改的文件带 `+N -M` 增删行（数据与 DSH 网页端同源），交付的文件一并列出；增删行依赖工作目录在 git 仓库中，非 git 目录只列路径。系统临时目录里的草稿按 DSH 官方口径过滤，不会混进来；一轮没动文件就不出现这个段落。
 
 ## 两条通道
 
@@ -62,6 +64,7 @@
 | `/help`（`/帮助`） | 指令说明与中文别名 |
 | `/current`（`/last`、`/当前`） | 上一条消息：当前会话最后一条 DSH 回复（过滤思考过程、保留格式、超长分页、支持冷启动）；开启会话跟随时发卡片选会话 |
 | `/id`（`/编号`、`/标识`、`/绑定`） | 会话状态：轮次/步数、Token 与缓存命中、上下文、模型、权限 |
+| `/fork`（`/分叉`、`/分支`） | 列出当前会话最近 5 条消息，点某条从那里分叉出新会话并自动跟随 |
 | 切换会话 / `/sessions`（`/会话`、`/历史`） | 列出会话按钮，点一下切换 |
 | `/new`（`/新会话`） | 开一个新会话 |
 | `/queue`（`/排队`） | 把本条排队处理，而不是插话 |
@@ -74,10 +77,11 @@
 
 ## 验证状态
 
-- `npm test`：61/61 通过（10 个测试文件）；全部 JS/MJS 脚本 `node --check` 通过。
+- `npm test`：75/75 通过（10 个测试文件）；全部 JS/MJS 脚本 `node --check` 通过。
 - 出站 Webhook：已用真实地址发送卡片（内嵌 `@all`），返回 `StatusCode:0 / code:0`。
 - 应用机器人：扫码连接与测试消息已通过界面验证；长连接入站代码与单测就绪，接上 App 凭据与事件订阅即可联调。
 - 文件与文件夹、模型可见与切换、通知会话跟随：均有单测覆盖完整链路与失败分支。
+- 本轮文件段落：produced/presented 折叠去重、Host 摘要增删行 `+N -M`、Temp 草稿过滤与无变更不追加，均有单测覆盖。
 
 ## 安装
 

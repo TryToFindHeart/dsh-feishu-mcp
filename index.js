@@ -652,6 +652,8 @@ export function apply(ctx) {
     takeReply: inbound.takeReply,
     takeTyping: inbound.takeTyping,
     chatOfSession: sessions.chatOfSession,
+    // 按 workspace/changes 事件 seq 取本轮改动的增删行数，与 Web 端同源。
+    workspaceChanges: ctx.get?.('workspaceChanges') || ctx.workspaceChanges,
   })
   // Registered directly: a fiber-scoped listener is disposed with this plugin on
   // unload, and `ctx.effect` would run it in a forked scope whose event lineage
