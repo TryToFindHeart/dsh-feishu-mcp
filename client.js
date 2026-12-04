@@ -151,6 +151,20 @@
     return minutes + ':' + (seconds < 10 ? '0' + seconds : String(seconds));
   }
 
+  /**
+   * 连接成功后是否要把视线带到「飞书应用机器人」卡片。
+   *
+   * 扫码/手动连接成功后，顶部的扫码区块会从 DOM 移除，页面内容整体上移。
+   * 只有同时满足这三点才滚动，避免首次加载已绑定用户、或用户主动重新授权
+   * 时误触发：
+   *   1. 本次确实由 onConnected 触发（justConnected）；
+   *   2. needOnboard 由 true 变 false（onboard 区块刚被移除）；
+   *   3. 变化前后确有跳变，而非状态保持。
+   */
+  function shouldScrollAfterConnect(prevNeedOnboard, needOnboard, justConnected) {
+    return justConnected === true && prevNeedOnboard === true && needOnboard === false;
+  }
+
   function createComponents(React, t) {
     var h = React.createElement;
     var useState = React.useState;
@@ -284,7 +298,7 @@
     }
 
     function Card(props) {
-      return h('section', { className: 'fsmcp-card' },
+      return h('section', { className: 'fsmcp-card', id: props.anchorId || undefined },
         props.title ? h('header', { className: 'fsmcp-card-head' },
           props.dot ? h('span', { className: 'fsmcp-dot ' + (props.dot === 'on' ? 'fsmcp-dot-on' : 'fsmcp-dot-off') }) : null,
           h('h3', { className: 'fsmcp-card-title' }, props.title),
@@ -670,7 +684,7 @@
                 }, PERMISSION_LABELS[key]);
               })))),
 
-        h(Card, { title: '飞书应用机器人', dot: 'on', extra: h('span', { className: 'fsmcp-hint' }, state.botName || state.appId) },
+        h(Card, { title: '飞书应用机器人', dot: 'on', anchorId: 'fsmcp-bot-card', extra: h('span', { className: 'fsmcp-hint' }, state.botName || state.appId) },
           h('div', { className: 'fsmcp-list' },
             h('div', { className: 'fsmcp-list-item' },
               h('div', { className: 'fsmcp-row-text' },
@@ -871,6 +885,12 @@
       var pageNotice = pageNoticeRes[0];
       var setPageNotice = pageNoticeRes[1];
 
+      // 连接成功后把视线带到「飞书应用机器人」卡片：onboard 区块移除会让页面
+      // 内容整体上移，否则用户会误以为配置“瞬间消失”。用 ref 记录是否刚连接、
+      // 以及上一次 needOnboard，避免在 effect 里被依赖项变化反复触发。
+      var justConnectedRef = useRef(false);
+      var prevNeedOnboardRef = useRef(null);
+
       var load = useCallback(function () {
         setLoading(true);
         api('/state')
@@ -888,6 +908,23 @@
 
       useEffect(function () { load(); }, [load]);
 
+      // 连接成功后 onboard 区块被移除、页面内容上移，把视线带到结果卡片。
+      // 事件序列：onConnected 置 justConnectedRef → state / showOnboard 更新 →
+      // needOnboard 由 true 变 false → 本 effect 判断为真并滚动。
+      useEffect(function () {
+        var hasApp = Boolean(state && (state.appConfigured === true || (state.appId && state.appSecretConfigured)));
+        var currentNeedOnboard = !hasApp || showOnboard;
+        var prev = prevNeedOnboardRef.current;
+        prevNeedOnboardRef.current = currentNeedOnboard;
+        if (!shouldScrollAfterConnect(prev, currentNeedOnboard, justConnectedRef.current)) return;
+        justConnectedRef.current = false;
+        var node = typeof document !== 'undefined' ? document.getElementById('fsmcp-bot-card') : null;
+        if (!node || typeof node.scrollIntoView !== 'function') return;
+        var scroll = function () { node.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(scroll);
+        else scroll();
+      }, [state, showOnboard]);
+
       var body;
       if (loading && !state) {
         body = h('p', { className: 'fsmcp-sub' }, '正在读取连接状态…');
@@ -897,6 +934,7 @@
           h(Button, { onClick: load }, '重试'));
       } else {
         var onConnected = function (next, defaultChannelApplied) {
+          justConnectedRef.current = true;
           setState(normalizeState(next));
           setError('');
           setShowOnboard(false);
@@ -989,7 +1027,7 @@
   }
 
   if (typeof globalThis !== 'undefined') {
-    globalThis.__FEISHU_MCP_INTERNALS__ = { createPlugin: createPlugin, createComponents: createComponents, BUILD: BUILD };
+    globalThis.__FEISHU_MCP_INTERNALS__ = { createPlugin: createPlugin, createComponents: createComponents, BUILD: BUILD, shouldScrollAfterConnect: shouldScrollAfterConnect };
   }
 
   if (typeof window !== 'undefined' && window.__ModuleLoader__ && typeof window.__ModuleLoader__.load === 'function') {
