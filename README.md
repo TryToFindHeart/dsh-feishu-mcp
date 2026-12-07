@@ -1,6 +1,6 @@
 # dsh-feishu-mcp
 
-[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-75%2F75-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
+[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-79%2F79-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
 
 **在飞书里直接指挥 DeepSeek Harness，并把每一轮的结论强提醒给你。** 私聊发一条消息就能驱动 DSH 干活，文本、图片、文件、文件夹都能交给它；任务结束的结果卡片回到同一个对话。配置简单，两条通道按需选择。
 
@@ -18,7 +18,7 @@
 
 **④ 富媒体都能处理。** 图片下载真实字节交给模型识别；文件、文件夹先弹选择卡（「什么也不做」/「输入文本」），补一句说明后再下载、按会话上传回执。多个文件都点忽略后，在文字里引用它们仍会全部带上；回复旧消息或插件重启后，按消息 ID 回查飞书也能取回原文件。
 
-**⑤ 权限与会话按对话隔离。** 只读 / 工作区读写 / Auto Review / 完全权限四种模式，每个飞书对话独立；审批卡、提问卡在飞书里点按钮即可继续。`/help` 列出全部指令与中文别名。
+**⑤ 权限与会话按对话隔离。** 只读 / 工作区读写 / Auto Review / 完全权限四种模式，每个飞书对话独立；审批卡、提问卡在飞书里点按钮即可继续。`/help` 列出全部指令与中文别名。扫码授权的 owner 永远可以指挥机器人（即使不在白名单里），重新扫码会自动把新 owner 加入白名单并保留旧成员；不在白名单的陌生人会被明确告知没有权限，不再静默无响应。
 
 <img src="docs/screenshots/help.png" alt="使用说明与指令清单" style="zoom:50%;" />
 
@@ -77,11 +77,12 @@
 
 ## 验证状态
 
-- `npm test`：75/75 通过（10 个测试文件）；全部 JS/MJS 脚本 `node --check` 通过。
+- `npm test`：79/79 通过（11 个测试文件）；全部 JS/MJS 脚本 `node --check` 通过。
 - 出站 Webhook：已用真实地址发送卡片（内嵌 `@all`），返回 `StatusCode:0 / code:0`。
 - 应用机器人：扫码连接与测试消息已通过界面验证；长连接入站代码与单测就绪，接上 App 凭据与事件订阅即可联调。
 - 文件与文件夹、模型可见与切换、通知会话跟随：均有单测覆盖完整链路与失败分支。
 - 本轮文件段落：produced/presented 折叠去重、Host 摘要增删行 `+N -M`、Temp 草稿过滤与无变更不追加，均有单测覆盖。
+- 入站鉴权：owner 放行、重新扫码白名单合并去重、陌生人明确拒绝，均有单测覆盖。
 
 ## 安装
 

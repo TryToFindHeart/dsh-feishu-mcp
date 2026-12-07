@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { applyAppSetupTemplate, publicState, readState, stateFile, writeState } from '../lib/state.js'
+import { applyAppSetupTemplate, mergeAllowedOpenIds, publicState, readState, stateFile, writeState } from '../lib/state.js'
 
 test('状态写入 0600，读取补齐默认值，浏览器投影不泄露密钥', async () => {
   const original = process.env.DSH_HOME
@@ -64,4 +64,26 @@ test('首次配置应用机器人时套用模板，且不覆盖身份与密钥',
   const explicit = applyAppSetupTemplate({ ...previous, channelChoiceExplicit: true })
   assert.equal(explicit.applied, false)
   assert.equal(explicit.next.enableWebhook, undefined)
+})
+
+test('扫码绑定把新 owner 加进白名单，旧成员保留且去重', () => {
+  // 旧白名单里是上一次扫码的人，新扫码换了 owner——新的必须进来，否则自己被拒。
+  assert.deepEqual(
+    mergeAllowedOpenIds(['ou_old'], 'ou_new'),
+    ['ou_old', 'ou_new'],
+  )
+  // 已在白名单里不重复加。
+  assert.deepEqual(
+    mergeAllowedOpenIds(['ou_owner', 'ou_other'], 'ou_owner'),
+    ['ou_owner', 'ou_other'],
+  )
+  // 首次配置：白名单为空，扫码人成为唯一成员。
+  assert.deepEqual(mergeAllowedOpenIds([], 'ou_first'), ['ou_first'])
+  // owner 为空（手动填 App ID 的路径）时保持旧白名单不变。
+  assert.deepEqual(mergeAllowedOpenIds(['ou_mine'], ''), ['ou_mine'])
+  // 过滤空字符串与重复项。
+  assert.deepEqual(
+    mergeAllowedOpenIds(['ou_mine', '', 'ou_mine'], 'ou_mine'),
+    ['ou_mine'],
+  )
 })

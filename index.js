@@ -45,7 +45,7 @@ import { createRestart } from './lib/restart.js'
 import * as service from './lib/service.js'
 import { createNotifier } from './lib/notify-full.js'
 import { qrSvgDataUrl } from './lib/qr.js'
-import { applyAppSetupTemplate, clearState, publicState, readState, writeState } from './lib/state.js'
+import { applyAppSetupTemplate, clearState, mergeAllowedOpenIds, publicState, readState, writeState } from './lib/state.js'
 import { buildContentCards, NO_MODEL_FOOTER, withModelFooter } from './lib/card.js'
 import { sendWebhookCard } from './lib/webhook.js'
 
@@ -294,6 +294,10 @@ export function apply(ctx) {
 
       const previous = await readState()
       const channel = applyAppChannelDefaults(previous)
+      // 扫码人就是 owner，必须同时进白名单；否则“重新扫码换了 owner、白名单
+      // 却保留旧值”会让新 owner 自己被当成陌生人拒绝（工单 #1 的致因之一）。
+      const ownerOpenId = result.openId || previous.ownerOpenId
+      const allowlist = mergeAllowedOpenIds(previous.allowedOpenIds, ownerOpenId)
       const saved = await writeState({
         ...channel.next,
         appId: result.appId,
@@ -301,13 +305,8 @@ export function apply(ctx) {
         domain: result.domain,
         botName: bot.name,
         botOpenId: bot.openId,
-        ownerOpenId: result.openId || previous.ownerOpenId,
-        allowedOpenIds:
-          previous.allowedOpenIds.length > 0
-            ? previous.allowedOpenIds
-            : result.openId
-              ? [result.openId]
-              : [],
+        ownerOpenId,
+        allowedOpenIds: allowlist,
         onboardedAt: Date.now(),
       })
       syncGateway()

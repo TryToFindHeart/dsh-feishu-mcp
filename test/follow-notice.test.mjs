@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { createInbound } from '../lib/inbound-full.js'
+import { createInbound, isAllowedUser } from '../lib/inbound-full.js'
 
 function makeState(overrides = {}) {
   return {
@@ -348,4 +348,127 @@ test('/current：思考过程被过滤，只展示用户可见正文', async () 
   assert.equal(cards.length, 1)
   assert.match(JSON.stringify(cards[0].card), /这是给用户看的正文/)
   assert.doesNotMatch(JSON.stringify(cards[0].card), /这里是内部思考，不能出现/)
+})
+
+function authEvent(openId, messageId = 'om_auth_1') {
+  return {
+    sender: { sender_type: 'user', sender_id: { open_id: openId } },
+    message: {
+      message_id: messageId,
+      chat_id: 'oc_auth_1',
+      chat_type: 'p2p',
+      message_type: 'text',
+      content: JSON.stringify({ text: '帮我做点事' }),
+    },
+  }
+}
+
+test('owner 与白名单脱节时，owner 的消息仍进入 DSH 而不是被静默丢弃', async () => {
+  // 先验证统一鉴权判断本体（收敛后并入本用例，覆盖不减）。
+  const judge = { ownerOpenId: 'ou_owner', allowedOpenIds: ['ou_other'] }
+  assert.equal(isAllowedUser(judge, 'ou_owner'), true)
+  assert.equal(isAllowedUser(judge, 'ou_other'), true)
+  assert.equal(isAllowedUser(judge, 'ou_stranger'), false)
+  assert.equal(isAllowedUser(judge, ''), false)
+  assert.equal(isAllowedUser({ ownerOpenId: '', allowedOpenIds: [] }, 'ou_first'), false)
+
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const target = String(url)
+    if (target.includes('tenant_access_token')) {
+      return new Response(JSON.stringify({ code: 0, tenant_access_token: 't-token' }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 })
+  }
+
+  // owner 是扫码人，但白名单还停留在上一次的人——脱节场景。
+  let state = makeState({
+    ownerOpenId: 'ou_owner',
+    allowedOpenIds: ['ou_old_owner'],
+    chatSessions: { oc_auth_1: 'session-bound' },
+  })
+  const promptCalls = []
+  const traces = []
+  const ctx = {
+    get(name) {
+      if (name === 'sessionController') {
+        return {
+          create: async () => { throw new Error('不应新建会话') },
+          prompt: async (request) => { promptCalls.push(request) },
+        }
+      }
+      return undefined
+    },
+  }
+  const inbound = createInbound({
+    ctx,
+    readState: async () => state,
+    writeState: async (next) => { state = { ...state, ...next }; return state },
+    replyText: async () => {},
+    log() {},
+    trace: (name, data) => { traces.push({ name, data }) },
+    sessions: { current: async () => undefined, ensureWorkspace: async () => undefined },
+  })
+
+  try {
+    await inbound.handle(authEvent('ou_owner'))
+    assert.equal(promptCalls.length, 1, 'owner 的消息应送达 DSH')
+    assert.equal(promptCalls[0].sessionId, 'session-bound')
+    assert.ok(!traces.some((entry) => entry.name === 'inbound-denied'), 'owner 不应被记为拒绝')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('非白名单陌生人被明确拒绝并收到提示，而不是静默丢弃', async () => {
+  const originalFetch = globalThis.fetch
+  const sentTexts = []
+  globalThis.fetch = async (url, options) => {
+    const target = String(url)
+    if (target.includes('tenant_access_token')) {
+      return new Response(JSON.stringify({ code: 0, tenant_access_token: 't-token' }), { status: 200 })
+    }
+    if (target.includes('/im/v1/messages') && options?.body) {
+      try {
+        const body = JSON.parse(options.body)
+        if (body.msg_type === 'text' && typeof body.content === 'string') {
+          const content = JSON.parse(body.content)
+          if (content.text) sentTexts.push(content.text)
+        }
+      } catch {}
+    }
+    return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 })
+  }
+
+  let state = makeState({ ownerOpenId: 'ou_owner', allowedOpenIds: ['ou_owner'], chatSessions: {} })
+  const promptCalls = []
+  const traces = []
+  const ctx = {
+    get(name) {
+      if (name === 'sessionController') {
+        return {
+          create: async () => ({ sessionId: 'session_fresh' }),
+          prompt: async (request) => { promptCalls.push(request) },
+        }
+      }
+      return undefined
+    },
+  }
+  const inbound = createInbound({
+    ctx,
+    readState: async () => state,
+    writeState: async (next) => { state = { ...state, ...next }; return state },
+    log() {},
+    trace: (name, data) => { traces.push({ name, data }) },
+    sessions: { current: async () => undefined, ensureWorkspace: async () => undefined },
+  })
+
+  try {
+    await inbound.handle(authEvent('ou_stranger', 'om_auth_stranger'))
+    assert.equal(promptCalls.length, 0, '陌生人消息不应进入 DSH')
+    assert.ok(traces.some((entry) => entry.name === 'inbound-denied'), '应记录拒绝')
+    assert.ok(sentTexts.some((text) => text.includes('没有权限')), '应明确告知没有权限')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })

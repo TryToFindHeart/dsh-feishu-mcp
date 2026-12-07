@@ -1,6 +1,6 @@
 # dsh-feishu-mcp
 
-[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-75%2F75-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
+[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-79%2F79-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
 
 **Drive DeepSeek Harness from Feishu, and get a strong reminder when each turn finishes.** Send a private message to drive a DSH session; text, images, files and folders all work, and the result card comes back to the same chat. Two channels, pick what you need.
 
@@ -18,7 +18,7 @@
 
 **4. Rich media.** Images are downloaded as real bytes; `file` and `folder` messages first show a choice card ("do nothing" / "type instructions"), then download and upload by receipt. Ignore several files and still reference them in text to include all of them. Replying to an old message or restarting the plugin still retrieves the original file by message ID.
 
-**5. Per-chat permissions and sessions.** Four modes (readonly / workspace / Auto Review / full), isolated per Feishu chat; approve or answer from cards. `/help` lists all commands and Chinese aliases.
+**5. Per-chat permissions and sessions.** Four modes (readonly / workspace / Auto Review / full), isolated per Feishu chat; approve or answer from cards. `/help` lists all commands and Chinese aliases. The scanning owner can always drive the bot even if not on the allowlist; re-scanning merges the new owner into the allowlist while keeping existing members; strangers outside the allowlist get an explicit "no permission" reply instead of being silently ignored.
 
 <img src="docs/screenshots/help.png" alt="Usage and command list" style="zoom:50%;" />
 
@@ -77,11 +77,12 @@ Just send a message to enter DSH; commands start with `/`:
 
 ## Status
 
-- `npm test`: 75/75 passing (10 test files); all JS/MJS files pass `node --check`.
+- `npm test`: 79/79 passing (11 test files); all JS/MJS files pass `node --check`.
 - Outbound webhook verified against a real Feishu bot (`StatusCode:0`, `code:0`).
 - App bot connection and test message verified in the UI; inbound long connection is implemented and unit-tested, ready for live verification with App credentials and event subscription.
 - File/folder recognition, model visibility/switching and follow-notice session switching are covered by unit tests over the full chain and failure branches.
 - The turn-files section: produced/presented folding and dedup, Host-summary `+N -M` line counts, temp-draft filtering and no-file no-section are all unit-tested.
+- Inbound authentication: owner allow-through, re-scan allowlist merge/dedup, and explicit stranger rejection are all covered by unit tests.
 
 ## Install
 
