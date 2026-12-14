@@ -194,6 +194,16 @@ export function apply(ctx) {
     else console.warn(message)
   }
 
+  /**
+   * 注入 scope 在个别 DSH 版本里不带 effect（用于销毁时自动撤销注册）。
+   * 缺失时直接执行注册回调：宁可失去自动撤销，也不能让整批 API 路由注册失败，
+   * 否则插件“显示启用却没有任何功能”、设置页也看不到它。
+   */
+  const scopeEffect = (scope, register, label) => {
+    if (typeof scope?.effect === 'function') return scope.effect(register, label)
+    return register()
+  }
+
   /** id → pending device-code registration. */
   const pending = new Map()
 
@@ -228,7 +238,9 @@ export function apply(ctx) {
     /** Full connection state for the page (secret-free). */
     async state() {
       prunePending()
-      return json({ state: publicState(await readState()) })
+      // 把长连接的真实状态一并回给页面：配置开关显示"开启"不代表连接已就绪，
+      // 冷启动失败时尤其需要用 gateway.status() 让 UI / 排障看到实际连接态。
+      return json({ state: { ...publicState(await readState()), gateway: gateway.status() } })
     },
 
     /** Start scan-to-create and answer with the QR payload. */
@@ -761,7 +773,13 @@ export function apply(ctx) {
         answers.install(state)
         return gateway.ensure(state)
       })
-      .catch(() => {})
+      .catch((error) => {
+        // 长连接失败不能静默吞掉：启动失败由 gateway 自己记录并退避重试，
+        // 这里兜住的是读状态/安装 answerer 等异常，至少留下日志与诊断痕迹。
+        const message = String((error && error.message) || error)
+        warn(`[feishu-mcp] 网关同步失败：${message}`)
+        probe('gateway-sync-failed', { message: message.slice(0, 300) })
+      })
   }
   // The first connection attempt runs after activation settles, so a failing
   // WebSocket cannot fail the plugin's own load.
@@ -946,7 +964,7 @@ export function apply(ctx) {
       if (!isProviderSafeSchema(permissionDefinition.parameters)) {
         throw new Error('feishu_permission parameters are not a provider-safe JSON Schema')
       }
-      scope.effect(() => scope.tools.register(permissionDefinition), `${PLUGIN_NAME}: feishu_permission tool`)
+      scopeEffect(scope, () => scope.tools.register(permissionDefinition), `${PLUGIN_NAME}: feishu_permission tool`)
       probe('tool-registered', { name: 'feishu_permission' })
 
       if (!isProviderSafeSchema(definition.parameters)) {
@@ -955,7 +973,7 @@ export function apply(ctx) {
       if (!isProviderSafeSchema(definition.output.schema)) {
         throw new Error('feishu_sessions output schema is not a provider-safe JSON Schema')
       }
-      scope.effect(() => scope.tools.register(definition), `${PLUGIN_NAME}: feishu_sessions tool`)
+      scopeEffect(scope, () => scope.tools.register(definition), `${PLUGIN_NAME}: feishu_sessions tool`)
       probe('tool-registered', { name: 'feishu_sessions' })
     } catch (error) {
       probe('tool-failed', { message: String((error && error.message) || error) })
@@ -976,7 +994,8 @@ export function apply(ctx) {
 
     for (const route of routes) {
       try {
-        scope.effect(
+        scopeEffect(
+          scope,
           () =>
             connection.fetch.register({
               path: route.path,
