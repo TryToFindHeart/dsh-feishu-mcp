@@ -9,11 +9,13 @@
 (function () {
   'use strict';
 
+  // Must equal package.json "name": dsh-client-modules derives the expected
+  // factory id from the manifest, so a mismatch silently drops this page.
   var PLUGIN_ID = 'dsh-feishu-mcp';
   var API = '/api/feishu-mcp';
   // Bumped on every installed build: the page prints it, so a stale artifact is
   // visible instead of being mistaken for a code bug.
-  var BUILD = '0.3.21';
+  var BUILD = '0.3.22';
 
   // Kept in sync with lib/permissions.js; the Host validates whatever is saved.
   var PERMISSION_ORDER = ['readonly', 'workspace', 'auto', 'full'];
@@ -120,6 +122,37 @@
   function errorMessage(error) {
     if (error instanceof Error) return error.message;
     return String(error);
+  }
+
+  /**
+   * 把后端回传的真实长连接态翻译成设置页可读文案。
+   * phase 来自 gateway.status()：idle/connecting/reconnecting/retrying/ready/error/disabled。
+   * 老 Host 可能不回传 gateway 字段，此时退回"未连接"提示，避免开关亮着却"假活"。
+   */
+  function gatewayStatusText(gateway) {
+    var g = gateway && typeof gateway === 'object' ? gateway : {};
+    var phase = String(g.phase || 'idle');
+    var detail = String(g.detail || g.lastError || '');
+    var attempt = Number(g.attempt || 0);
+    if (g.connected === true || phase === 'ready') {
+      return { label: '已连接', detail: '长连接在线，飞书消息可正常收发。', tone: 'ok' };
+    }
+    if (phase === 'connecting') {
+      return { label: '连接中', detail: detail || '正在建立长连接，请稍候。', tone: 'pending' };
+    }
+    if (phase === 'reconnecting') {
+      return { label: '重连中', detail: detail || '连接中断，正在自动重连。', tone: 'pending' };
+    }
+    if (phase === 'retrying') {
+      return { label: '重试中', detail: detail || ('连接失败，正在第 ' + (attempt || 1) + ' 次重试。'), tone: 'warn' };
+    }
+    if (phase === 'error') {
+      return { label: '连接失败', detail: detail || '长连接建立失败，请检查网络与凭据。', tone: 'error' };
+    }
+    if (phase === 'disabled') {
+      return { label: '未启用', detail: '飞书私聊入站已关闭；当前仅用群 webhook 推送。', tone: 'muted' };
+    }
+    return { label: '未连接', detail: detail || '长连接尚未建立，机器人可能收不到飞书消息。', tone: 'muted' };
   }
 
   /** 兼容旧版 Host 返回的状态：老版本可能没有 notify 对象。 */
@@ -698,7 +731,7 @@
               h('span', { className: 'fsmcp-hint' }, state.domain === 'lark' ? 'Lark' : '飞书')),
             h('div', { className: 'fsmcp-list-item' },
               h('div', { className: 'fsmcp-row-text' },
-                h('div', { className: 'fsmcp-label' }, '我的飞书 open_id'),
+                h('div', { className: 'fsmcp-label' }, '我的飞书 open_id · ' + gatewayStatusText(state.gateway).label),
                 h('div', { className: 'fsmcp-mono' }, state.ownerOpenId || '（扫码授权后自动填写）')))),
           h('div', { className: 'fsmcp-actions' },
             h(Button, { variant: 'primary', disabled: busy !== '', onClick: function () {
@@ -1027,7 +1060,7 @@
   }
 
   if (typeof globalThis !== 'undefined') {
-    globalThis.__FEISHU_MCP_INTERNALS__ = { createPlugin: createPlugin, createComponents: createComponents, BUILD: BUILD, shouldScrollAfterConnect: shouldScrollAfterConnect };
+    globalThis.__FEISHU_MCP_INTERNALS__ = { createPlugin: createPlugin, createComponents: createComponents, BUILD: BUILD, shouldScrollAfterConnect: shouldScrollAfterConnect, gatewayStatusText: gatewayStatusText };
   }
 
   if (typeof window !== 'undefined' && window.__ModuleLoader__ && typeof window.__ModuleLoader__.load === 'function') {

@@ -14,7 +14,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
-import { readFile, rm } from 'node:fs/promises'
+import { mkdir, readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -36,7 +36,7 @@ import {
 import { createAnswerers } from './lib/answers.js'
 import { createGateway } from './lib/gateway-full.js'
 import { createCaptureStore } from './lib/captures.js'
-import { createInbound } from './lib/inbound-full.js'
+import { createInbound, isAllowedUser } from './lib/inbound-full.js'
 import { createSessions } from './lib/sessions.js'
 import { createModels, modelFooter, modelLabel } from './lib/models.js'
 import { createLabels } from './lib/labels.js'
@@ -604,10 +604,8 @@ export function apply(ctx) {
     trace,
     sendCard,
     describe,
-    isAllowed: async (openId) => {
-      const state = await readState()
-      return openId === state.ownerOpenId || state.allowedOpenIds.includes(openId)
-    },
+    // 与入站链路共用同一份判断，避免两处规则漂移（尤其 owner 永远放行）。
+    isAllowed: async (openId) => isAllowedUser(await readState(), openId),
   })
   const restart = createRestart({ ctx, readState, trace, log: warn })
   const inbound = createInbound({
@@ -784,6 +782,30 @@ export function apply(ctx) {
   // The first connection attempt runs after activation settles, so a failing
   // WebSocket cannot fail the plugin's own load.
   setTimeout(syncGateway, 0)
+
+  /**
+   * 启动即预建工作区（issue #1 诉求①）：装好插件、还没发第一条飞书消息时，
+   * 左侧就该看到「飞书 DSH」工作区。workspaceRegistry.create 对同一 canonical
+   * 目录幂等——重复启动只会复用已有工作区，不会建出第二个；会话随后按同一目录
+   * attach 进来，左侧立即可见（诉求②）。任何失败都只留 trace，不影响插件加载。
+   */
+  const ensureBootWorkspace = () => {
+    void readState()
+      .then(async (state) => {
+        const cwd = sessions.resolveCwd(state)
+        try {
+          await mkdir(cwd, { recursive: true })
+        } catch (error) {
+          trace?.('boot-workspace-mkdir-failed', { cwd, message: String((error && error.message) || error) })
+        }
+        const workspace = await sessions.ensureWorkspace(cwd, state.workspaceTitle)
+        probe('boot-workspace', { attached: Boolean(workspace?.id) })
+      })
+      .catch((error) => {
+        probe('boot-workspace-failed', { message: String((error && error.message) || error).slice(0, 300) })
+      })
+  }
+  setTimeout(ensureBootWorkspace, 0)
 
 
   ctx.inject(['tools'], (scope) => {
