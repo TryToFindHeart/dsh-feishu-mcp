@@ -662,7 +662,10 @@ export function apply(ctx) {
     takeTyping: inbound.takeTyping,
     chatOfSession: sessions.chatOfSession,
     // 按 workspace/changes 事件 seq 取本轮改动的增删行数，与 Web 端同源。
-    workspaceChanges: ctx.get?.('workspaceChanges') || ctx.workspaceChanges,
+    // 只能走 ctx.get：本插件没有 declare inject，裸写 ctx.workspaceChanges 会在
+    // cordis 的代理里抛 "cannot get property ... without inject"，把整个插件加载炸掉。
+    // 服务未激活时 ctx.get 返回 undefined，notifier 侧已按无值兜底。
+    workspaceChanges: ctx.get?.('workspaceChanges'),
   })
   // Registered directly: a fiber-scoped listener is disposed with this plugin on
   // unload, and `ctx.effect` would run it in a forked scope whose event lineage

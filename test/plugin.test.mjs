@@ -886,3 +886,40 @@ test('通知器把 Host 增删行摘要并入卡片正文，与 Web 端同源', 
     fake.restore()
   }
 })
+
+test('apply 不因 workspaceChanges 服务未激活而抛异常（回归：cordis 无 inject 的裸访问会抛）', async () => {
+  // 模拟 cordis 的 ctx 代理：访问未在 inject 中声明的服务属性，会抛
+  // `cannot get property "xxx" without inject`，整个插件 apply 因此中断。
+  // 把 DSH_HOME 指到空目录：state 里没有 appId/appSecret，apply 的
+  // setTimeout(syncGateway/ensureBootWorkspace) 不会去连真实飞书长连接。
+  // 必须等这两个 setTimeout(0) 跑完再还原 DSH_HOME，否则它们会读到真实的
+  // state 并去连飞书，进程挂住不退出。
+  const originalHome = process.env.DSH_HOME
+  process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-feishu-mcp-test-'))
+  const allowed = new Set(['logger', 'effect', 'on', 'get', 'inject', 'reflect', 'fiber'])
+  const inner = {
+    logger: { warn() {} },
+    effect() {},
+    on() {},
+    get() { return undefined }, // workspaceChanges 服务此刻未激活
+    inject(names, callback) {
+      if (names.includes('connection')) callback({ connection: { fetch: { register() {} } }, effect(fn) { fn() } })
+      else callback({ tools: { register() {} } })
+    },
+  }
+  const guard = new Proxy(inner, {
+    get(target, prop, receiver) {
+      if (!allowed.has(prop)) {
+        throw new Error(`cannot get property "${String(prop)}" without inject`)
+      }
+      return Reflect.get(target, prop, receiver)
+    },
+  })
+  try {
+    assert.doesNotThrow(() => apply(guard))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  } finally {
+    if (originalHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = originalHome
+  }
+})
