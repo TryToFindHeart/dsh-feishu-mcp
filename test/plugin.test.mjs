@@ -843,7 +843,9 @@ test('通知器在有文件变更时把段落并入同一张卡片，无变更�
     await notifier.onSessionEvent(session, { type: 'tool/result', data: { message: { isError: false, source: { callId: 'f1' } }, meta: { path: '/workspace/demo/a.js' } } })
     await notifier.onSessionEvent(session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '已写好' }] } } })
     await notifier.onSessionEvent(session, { type: 'turn/end', data: { reason: { kind: 'completed' } } })
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    // 本轮有文件产出但没有 workspace/changes 事件：通知器会等一个短窗口
+    // (CHANGES_SETTLE_MS) 兜底捕获晚到的变更摘要，故等待时间需覆盖该窗口。
+    await new Promise((resolve) => setTimeout(resolve, 150))
     assert.equal(fake.calls.length, 1)
     const withFiles = JSON.parse(fake.calls[0].init.body)
     const fileText = withFiles.card.body.elements.map((element) => element.content || '').join('\n')
