@@ -887,6 +887,42 @@ test('通知器把 Host 增删行摘要并入卡片正文，与 Web 端同源', 
   }
 })
 
+test('本轮文件：服务在 apply 时未激活、turn/end 才就绪时仍能拿到权威摘要（回归：冷启动加载顺序）', async () => {
+  const fake = installFetch(async () => new Response(JSON.stringify({ code: 0 }), { status: 200 }))
+  const changes = {
+    files: [{ path: '/w/late.md', display: 'late.md', added: 8, deleted: 2 }],
+    total: 1, added: 8, deleted: 2,
+  }
+  // 惰性 getter：工厂/apply 阶段不调用，turn/end 时才取；此时服务已就绪。
+  // 这模拟冷启动时 workspace-changes 晚于本插件激活的真实时序。
+  let calls = 0
+  const getWorkspaceChanges = () => {
+    calls += 1
+    return { summary: (sid, seq) => (sid === 's-late' && seq === 11 ? changes : undefined) }
+  }
+  const notifier = createFullNotifier({
+    readState: async () => ({ ...baseState, maxChars: 1200, enableWebhook: true, webhookAtAll: false, notify: { turnEnd: true, approval: true, question: true } }),
+    log: () => {},
+    getWorkspaceChanges,
+  })
+  const session = { id: 's-late', header: { cwd: '/workspace/demo' } }
+  try {
+    await notifier.onSessionEvent(session, { type: 'turn/start' })
+    await notifier.onSessionEvent(session, { type: 'workspace/changes', data: { turn: 1 }, seq: 11 })
+    await notifier.onSessionEvent(session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '已改' }] } } })
+    await notifier.onSessionEvent(session, { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(fake.calls.length, 1)
+    const sent = JSON.parse(fake.calls[0].init.body)
+    const text = sent.card.body.elements.map((element) => element.content || '').join('\n')
+    assert.match(text, /late\.md/)
+    assert.match(text, /\+8 -2/)
+    assert.ok(calls >= 1, 'turn/end 时必须惰性取一次服务')
+  } finally {
+    fake.restore()
+  }
+})
+
 test('apply 不因 workspaceChanges 服务未激活而抛异常（回归：cordis 无 inject 的裸访问会抛）', async () => {
   // 模拟 cordis 的 ctx 代理：访问未在 inject 中声明的服务属性，会抛
   // `cannot get property "xxx" without inject`，整个插件 apply 因此中断。
@@ -921,5 +957,52 @@ test('apply 不因 workspaceChanges 服务未激活而抛异常（回归：cordi
   } finally {
     if (originalHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = originalHome
+  }
+})
+
+test('本轮文件：workspace/changes 只在 session.log 里（不派发事件）时，turn/end 仍能从 log 倒查到增删行（回归：log-only 事件派发不到全局监听器）', async () => {
+  // 真实运行时 workspace/changes 是 session 的 log-only 事件，只在 session
+  // 自己的 emitCtx 作用域派发，插件全局 ctx.on('session/event') 收不到它。
+  // 之前测试用 onSessionEvent 手动派发该事件来喂 seq，掩盖了这个真 bug。
+  // 本测试只把事件放进 session.log，完全不派发，还原真实时序。
+  const fake = installFetch(async () => new Response(JSON.stringify({ code: 0 }), { status: 200 }))
+  const changes = {
+    files: [{ path: '/w/real.md', display: 'real.md', added: 5, deleted: 3 }],
+    total: 1, added: 5, deleted: 3,
+  }
+  const workspaceChanges = {
+    summary: (sid, seq) => (sid === 'session-logonly' && seq === 77 ? changes : undefined),
+  }
+  const notifier = createFullNotifier({
+    readState: async () => ({ ...baseState, maxChars: 1200, enableWebhook: true, webhookAtAll: false, notify: { turnEnd: true, approval: true, question: true } }),
+    log: () => {},
+    workspaceChanges,
+  })
+  // 真实时序：turn/start 到达时它已在 log 里（index 0），此后 workspace/changes
+  // 才 append 到 log（index 1+）。倒查起点 = turn/start 时的 log.length = 1。
+  const session = {
+    id: 'session-logonly',
+    header: { cwd: '/workspace/demo' },
+    log: [{ type: 'turn/start', seq: 0 }],
+  }
+  try {
+    await notifier.onSessionEvent(session, { type: 'turn/start', seq: 0 })
+    // 之后事件陆续 commit 进 log；workspace/changes 只在 log 里，刻意不派发
+    session.log.push({ type: 'tool/result', seq: 1 })
+    session.log.push({ type: 'workspace/changes', data: { turn: 1 }, seq: 77 })
+    session.log.push({ type: 'assistant/message', seq: 2 })
+    await notifier.onSessionEvent(session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '已改真实文件' }] } }, seq: 2 })
+    // 轮末把 turn/end 也追加进 log（真实 session.commit 行为）
+    session.log.push({ type: 'turn/end', data: { reason: { kind: 'completed' } }, seq: 3 })
+    await notifier.onSessionEvent(session, { type: 'turn/end', data: { reason: { kind: 'completed' } }, seq: 3 })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(fake.calls.length, 1)
+    const sent = JSON.parse(fake.calls[0].init.body)
+    const text = sent.card.body.elements.map((element) => element.content || '').join('\n')
+    assert.match(text, /本轮文件/)
+    assert.match(text, /real\.md/)
+    assert.match(text, /\+5 -3/)
+  } finally {
+    fake.restore()
   }
 })

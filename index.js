@@ -664,8 +664,10 @@ export function apply(ctx) {
     // 按 workspace/changes 事件 seq 取本轮改动的增删行数，与 Web 端同源。
     // 只能走 ctx.get：本插件没有 declare inject，裸写 ctx.workspaceChanges 会在
     // cordis 的代理里抛 "cannot get property ... without inject"，把整个插件加载炸掉。
-    // 服务未激活时 ctx.get 返回 undefined，notifier 侧已按无值兜底。
-    workspaceChanges: ctx.get?.('workspaceChanges'),
+    // 关键：必须每轮惰性取，不能在 apply 时取一次就缓存——冷启动时 workspace-changes
+    // 往往晚于本插件 provide，apply 时 ctx.get 得到 undefined 并永久失效，导致权威
+    // 摘要永远落空、回退到无行号的 produced，与 Web 端「本轮文件」口径不一致。
+    getWorkspaceChanges: () => ctx.get?.('workspaceChanges'),
   })
   // Registered directly: a fiber-scoped listener is disposed with this plugin on
   // unload, and `ctx.effect` would run it in a forked scope whose event lineage

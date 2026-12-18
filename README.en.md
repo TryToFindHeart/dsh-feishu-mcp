@@ -1,6 +1,6 @@
 # dsh-feishu-mcp
 
-[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-86%2F86-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
+[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-89%2F89-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
 
 **Drive DeepSeek Harness from Feishu, and get a strong reminder when each turn finishes.** Send a private message to drive a DSH session; text, images, files and folders all work, and the result card comes back to the same chat. Two channels, pick what you need.
 
@@ -77,7 +77,7 @@ Just send a message to enter DSH; commands start with `/`:
 
 ## Status
 
-- `npm test`: 86/86 passing (13 test files); all JS/MJS files pass `node --check`.
+- `npm test`: 89/89 passing (13 test files); all JS/MJS files pass `node --check`.
 - Outbound webhook verified against a real Feishu bot (`StatusCode:0`, `code:0`).
 - App bot connection and test message verified in the UI; inbound long connection is implemented and unit-tested, ready for live verification with App credentials and event subscription.
 - File/folder recognition, model visibility/switching and follow-notice session switching are covered by unit tests over the full chain and failure branches.

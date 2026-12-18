@@ -1,6 +1,6 @@
 # dsh-feishu-mcp
 
-[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-86%2F86-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
+[![DSH](https://img.shields.io/badge/DSH-DeepSeek%20Harness-blue?labelColor=555555&color=1f6feb)](https://github.com/deepseek-ai/deepseek-harness) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-blue?labelColor=555555&color=1f6feb)](https://nodejs.org/) ![JavaScript](https://img.shields.io/badge/JavaScript-ESM-blue?labelColor=555555&color=6f42c1) ![Cordis](https://img.shields.io/badge/Cordis-plugin-orange?labelColor=555555&color=e3632d) ![tests](https://img.shields.io/badge/tests-89%2F89-green?labelColor=555555&color=2ea043) ![license](https://img.shields.io/badge/license-MIT-green?labelColor=555555&color=2ea043)
 
 **在飞书里直接指挥 DeepSeek Harness，并把每一轮的结论强提醒给你。** 私聊发一条消息就能驱动 DSH 干活，文本、图片、文件、文件夹都能交给它；任务结束的结果卡片回到同一个对话。配置简单，两条通道按需选择。
 
@@ -77,7 +77,7 @@
 
 ## 验证状态
 
-- `npm test`：86/86 通过（13 个测试文件）；全部 JS/MJS 脚本 `node --check` 通过。
+- `npm test`：89/89 通过（13 个测试文件）；全部 JS/MJS 脚本 `node --check` 通过。
 - 出站 Webhook：已用真实地址发送卡片（内嵌 `@all`），返回 `StatusCode:0 / code:0`。
 - 应用机器人：扫码连接与测试消息已通过界面验证；长连接入站代码与单测就绪，接上 App 凭据与事件订阅即可联调。
 - 文件与文件夹、模型可见与切换、通知会话跟随：均有单测覆盖完整链路与失败分支。
